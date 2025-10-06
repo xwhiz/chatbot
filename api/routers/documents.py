@@ -117,6 +117,8 @@ async def create_document(
         "title": title,
         "file_path": file_location,
         "created_at": datetime.now(),
+        "uploaded_by": "admin",
+        "is_public": True,
     }
 
     result = await app.database["documents"].insert_one(document)
@@ -134,7 +136,7 @@ async def create_document(
     document_id = str(result.inserted_id)
 
     print("Uploading to Qdrant")
-    upsert_pdf_to_qdrant(app.vector_store, file_location, document_id)
+    upsert_pdf_to_qdrant(app.vector_store, file_location, document_id, "admin")
     print("Uploaded to Qdrant")
 
     document = {
@@ -450,4 +452,170 @@ async def get_allowed_documents(
         "success": True,
         "message": "Documents retrieved successfully",
         "data": accessible_documents,
+    }
+
+
+@router.post("/user-upload")
+async def user_upload_document(
+    request: Request,
+    response: Response,
+    title: str = Form(...),
+    file: UploadFile = File(...),
+):
+    app = request.app
+    payload = request.state.payload
+    user_email = payload["email"]
+    
+    # Get user from DB
+    user = await app.database["users"].find_one({"email": user_email})
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
+    
+    user_id = str(user["_id"])
+    
+    # Validate file type
+    if file.content_type != "application/pdf":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Only PDF files are allowed"
+        )
+    
+    print("File name:", file.filename)
+    
+    import os
+    
+    # Create user-specific directory
+    user_dir = f"uploaded_documents/users/{user_id}"
+    if not os.path.exists(user_dir):
+        os.makedirs(user_dir)
+    
+    # Save file to disk
+    file_location = f"{user_dir}/{time.time()}{file.filename}"
+    with open(file_location, "wb+") as file_obj:
+        file_obj.write(await file.read())
+    
+    print("File saved to:", file_location)
+    
+    # Create document in MongoDB
+    document = {
+        "title": title,
+        "file_path": file_location,
+        "created_at": datetime.now(),
+        "uploaded_by": user_id,
+        "is_public": False,
+    }
+    
+    result = await app.database["documents"].insert_one(document)
+    
+    if not result:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Could not create document"
+        )
+    
+    if not result.acknowledged:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Could not create document"
+        )
+    
+    document_id = str(result.inserted_id)
+    
+    print("Uploading to Qdrant")
+    upsert_pdf_to_qdrant(app.vector_store, file_location, document_id, user_id)
+    print("Uploaded to Qdrant")
+    
+    response.status_code = status.HTTP_201_CREATED
+    return {
+        "success": True,
+        "message": "Document uploaded successfully",
+        "data": {
+            "_id": document_id,
+            "title": title,
+            "created_at": document["created_at"],
+        },
+    }
+
+
+@router.get("/my-documents")
+async def get_my_documents(request: Request, response: Response):
+    app = request.app
+    payload = request.state.payload
+    user_email = payload["email"]
+    
+    # Get user
+    user = await app.database["users"].find_one({"email": user_email})
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
+    
+    user_id = str(user["_id"])
+    
+    # Get user's documents
+    documents = await app.database["documents"].find({
+        "uploaded_by": user_id
+    }).to_list(length=1000)
+    
+    documents = [
+        {
+            "id": str(doc["_id"]),
+            "title": doc["title"],
+            "created_at": doc["created_at"],
+        }
+        for doc in documents
+    ]
+    
+    return {
+        "success": True,
+        "message": "Documents retrieved successfully",
+        "data": documents,
+    }
+
+
+@router.delete("/my-documents/{document_id}")
+async def delete_my_document(document_id: str, request: Request, response: Response):
+    app = request.app
+    payload = request.state.payload
+    user_email = payload["email"]
+    
+    # Get user
+    user = await app.database["users"].find_one({"email": user_email})
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
+    
+    user_id = str(user["_id"])
+    
+    # Find document
+    document = await app.database["documents"].find_one({"_id": ObjectId(document_id)})
+    
+    if not document:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Document not found"
+        )
+    
+    # Check ownership
+    if document.get("uploaded_by") != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, 
+            detail="Not authorized to delete this document"
+        )
+    
+    # Delete from Qdrant
+    delete_document_from_qdrant(app.client, config("COLLECTION_NAME"), document_id)
+    
+    # Delete file from disk
+    file_path = document.get("file_path")
+    if file_path:
+        import os
+        if os.path.exists(file_path):
+            os.remove(file_path)
+    
+    # Delete from MongoDB
+    await app.database["documents"].delete_one({"_id": ObjectId(document_id)})
+    
+    return {
+        "success": True,
+        "message": "Document deleted successfully",
     }

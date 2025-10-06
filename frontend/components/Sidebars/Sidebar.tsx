@@ -134,6 +134,13 @@ export function Sidebar() {
               <User />
               <span className="ml-2">Profile</span>
             </Link>
+            <Link
+              href="/my-documents"
+              className={`flex items-center px-4 py-2 text-gray-700 hover:bg-gray-200`}
+            >
+              <Upload />
+              <span className="ml-2">My Documents</span>
+            </Link>
             <h3 className="flex justify-between items-center px-4 py-2 text-gray-700 font-semibold">
               Chats
               <button

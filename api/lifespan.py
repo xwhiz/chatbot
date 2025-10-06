@@ -46,6 +46,31 @@ async def lifespan(app: FastAPI):
     app.client = client
     print("Qdrant client created")
 
+    # Create payload indexes for multi-tenancy (performance optimization)
+    print("Ensuring payload indexes for multi-tenancy...")
+    
+    def _ensure_index(field: str, field_type: str = "keyword"):
+        """Create payload index if it doesn't exist (for faster filtering)"""
+        try:
+            client.create_payload_index(
+                collection_name=collection_name,
+                field_name=field,
+                field_schema=field_type,
+                wait=True,
+            )
+            print(f"  ✓ Created index for '{field}'")
+        except Exception as exc:
+            # Index might already exist, which is fine
+            print(f"  ℹ Index for '{field}' already exists or skipped: {exc}")
+    
+    # Index our multi-tenancy filter fields for fast queries
+    _ensure_index("metadata.document_id")      # Filter by specific documents
+    _ensure_index("metadata.uploaded_by")      # Filter by user/admin (multi-tenancy key)
+    _ensure_index("metadata.is_public")        # Filter by public/private documents
+    _ensure_index("metadata.source")           # Optional: filter by source file
+    
+    print("Payload indexes ready for multi-tenancy filtering")
+
     print("Creating embeddings")
     embeddings = HuggingFaceEmbeddings(model_name="BAAI/bge-m3")
     print("Embeddings created")

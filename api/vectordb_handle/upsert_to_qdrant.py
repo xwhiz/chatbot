@@ -5,7 +5,7 @@ from tqdm import tqdm
 
 
 def upsert_pdf_to_qdrant(
-    vector_store: QdrantVectorStore, pdf_path: str, document_id: str
+    vector_store: QdrantVectorStore, pdf_path: str, document_id: str, uploaded_by: str = "admin"
 ):
     print("Creating loader")
     loader = PyPDFLoader(pdf_path)
@@ -34,6 +34,8 @@ def upsert_pdf_to_qdrant(
                 text.metadata = {}
             text.metadata["document_id"] = document_id  # Assign document_id
             text.metadata["source"] = pdf_path  # Track the source file
+            text.metadata["uploaded_by"] = uploaded_by  # Track uploader
+            text.metadata["is_public"] = (uploaded_by == "admin")  # Admin docs are public
 
         vector_store.add_documents(batch)
         progress_bar.update(len(batch))

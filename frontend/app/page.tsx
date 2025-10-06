@@ -48,6 +48,8 @@ export default function Home() {
     useState<boolean>(false);
   const [allDocuments, setAllDocuments] = useState<Document[]>([]);
   const [selectedDocsForKB, setSelectedDocsForKB] = useState<Document[]>([]);
+  const [userDocuments, setUserDocuments] = useState<Document[]>([]);
+  const [documentSource, setDocumentSource] = useState<"admin" | "user" | "both">("both");
 
   const autoResize = () => {
     const textArea: HTMLTextAreaElement | null = textAreaRef.current;
@@ -100,8 +102,26 @@ export default function Home() {
       }
     };
 
+    const fetchUserDocuments = async () => {
+      try {
+        const response = await axios.get(
+          process.env.NEXT_PUBLIC_API_URL + `/documents/my-documents`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+        const documents = response.data.data;
+        setUserDocuments(documents);
+      } catch (error: any) {
+        console.log(error);
+      }
+    };
+
     fetchChats();
     fetchAllowedDocuments();
+    fetchUserDocuments();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeChatId, sessionInformation, token]);
 
@@ -148,12 +168,14 @@ export default function Home() {
       user_email: string;
       use_knowledge_base: boolean;
       selected_docs: Document[];
+      document_source: string;
       chat_id?: string;
     } = {
       message: inputMessage,
       user_email: sessionInformation.email,
       use_knowledge_base: shouldUseKnowledgeBase,
       selected_docs: selectedDocsForKB,
+      document_source: documentSource,
     };
     if (activeChatId !== "") body.chat_id = activeChatId;
 
@@ -453,73 +475,133 @@ export default function Home() {
               </button>
             </div>
 
+            {/* Document Source Tabs */}
+            <div className="flex border-b border-gray-200 px-4">
+              <button
+                className={`px-4 py-2 font-medium ${
+                  documentSource === "both"
+                    ? "border-b-2 border-blue-600 text-blue-600"
+                    : "text-gray-500 hover:text-gray-700"
+                }`}
+                onClick={() => setDocumentSource("both")}
+              >
+                All Documents
+              </button>
+              <button
+                className={`px-4 py-2 font-medium ${
+                  documentSource === "admin"
+                    ? "border-b-2 border-blue-600 text-blue-600"
+                    : "text-gray-500 hover:text-gray-700"
+                }`}
+                onClick={() => setDocumentSource("admin")}
+              >
+                Admin Documents
+              </button>
+              <button
+                className={`px-4 py-2 font-medium ${
+                  documentSource === "user"
+                    ? "border-b-2 border-blue-600 text-blue-600"
+                    : "text-gray-500 hover:text-gray-700"
+                }`}
+                onClick={() => setDocumentSource("user")}
+              >
+                My Documents ({userDocuments.length})
+              </button>
+            </div>
+
             {/* Modal body */}
-            <div className="p-4 md:p-5 space-y-2">
-              <h3>Documents</h3>
-              <div className="flex flex-wrap gap-1">
-                {allDocuments.filter(
-                  (item) => !selectedDocsForKB.includes(item)
-                ).length === 0 && (
-                  <span className="bg-gray-100 text-gray-800 me-2 px-2.5 py-0.5 rounded-full">
-                    All documents selected
-                  </span>
-                )}
+            <div className="p-4 md:p-5 space-y-4 max-h-[60vh] overflow-y-auto">
+              
+              {/* Show admin documents when source is "admin" or "both" */}
+              {(documentSource === "admin" || documentSource === "both") && (
+                <div>
+                  <h3 className="font-semibold mb-2 text-gray-700">
+                    📚 Admin Documents ({allDocuments.length})
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    {allDocuments.filter(item => !selectedDocsForKB.includes(item)).length === 0 && (
+                      <span className="bg-gray-100 text-gray-800 px-3 py-1 rounded-full text-sm">
+                        All admin documents selected
+                      </span>
+                    )}
+                    {allDocuments
+                      .filter((item) => !selectedDocsForKB.includes(item))
+                      .map((item, i) => (
+                        <button
+                          key={`admin-${i}`}
+                          className="text-gray-900 bg-white border border-gray-300 hover:bg-gray-100 rounded-full pl-4 pr-2 py-2 flex gap-2 items-center transition-all"
+                          onClick={() => setSelectedDocsForKB([...selectedDocsForKB, item])}
+                        >
+                          {item.title}
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
 
-                {allDocuments
-                  .filter((item) => !selectedDocsForKB.includes(item))
-                  .map((item, i) => {
-                    return (
-                      <button
-                        key={i}
-                        className="text-gray-900 bg-white border border-gray-300 focus:outline-none hover:bg-gray-100 focus:ring-2 focus:ring-gray-100 rounded-full pl-4 pr-2 py-2.5 flex gap-1 items-center"
-                        onClick={() => {
-                          if (selectedDocsForKB.includes(item)) {
-                            setSelectedDocsForKB(
-                              selectedDocsForKB.filter(
-                                (doc) => doc.id != item.id
-                              )
-                            );
-                          } else {
-                            setSelectedDocsForKB([...selectedDocsForKB, item]);
-                          }
-                        }}
-                      >
-                        {item.title}
-                        <Plus />
-                      </button>
-                    );
-                  })}
-              </div>
+              {/* Show user documents when source is "user" or "both" */}
+              {(documentSource === "user" || documentSource === "both") && (
+                <div>
+                  <h3 className="font-semibold mb-2 text-gray-700">
+                    📄 My Documents ({userDocuments.length})
+                  </h3>
+                  {userDocuments.length === 0 ? (
+                    <p className="text-gray-500 text-sm italic">
+                      You haven&apos;t uploaded any documents yet.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {userDocuments.filter(item => !selectedDocsForKB.includes(item)).length === 0 && (
+                        <span className="bg-gray-100 text-gray-800 px-3 py-1 rounded-full text-sm">
+                          All your documents selected
+                        </span>
+                      )}
+                      {userDocuments
+                        .filter((item) => !selectedDocsForKB.includes(item))
+                        .map((item, i) => (
+                          <button
+                            key={`user-${i}`}
+                            className="text-gray-900 bg-blue-50 border border-blue-300 hover:bg-blue-100 rounded-full pl-4 pr-2 py-2 flex gap-2 items-center transition-all"
+                            onClick={() => setSelectedDocsForKB([...selectedDocsForKB, item])}
+                          >
+                            {item.title}
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
-              <hr />
+              <hr className="my-4" />
 
-              <h3>Selected Documents</h3>
-              <div className="flex flex-wrap gap-1">
-                {selectedDocsForKB.length === 0 && (
-                  <span className="bg-gray-100 text-gray-800 me-2 px-2.5 py-0.5 rounded-full">
-                    No documents selected
-                  </span>
-                )}
-                {selectedDocsForKB.map((item, i) => {
-                  return (
+              {/* Selected Documents */}
+              <div>
+                <h3 className="font-semibold mb-2 text-gray-700">
+                  ✓ Selected Documents ({selectedDocsForKB.length})
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {selectedDocsForKB.length === 0 && (
+                    <span className="bg-gray-100 text-gray-800 px-3 py-1 rounded-full text-sm">
+                      No documents selected
+                    </span>
+                  )}
+                  {selectedDocsForKB.map((item, i) => (
                     <button
-                      key={i}
-                      className="text-gray-900 bg-white border border-gray-300 focus:outline-none hover:bg-gray-100 focus:ring-2 focus:ring-gray-100 rounded-full pl-4 pr-2 py-2.5 flex gap-1 items-center"
+                      key={`selected-${i}`}
+                      className="text-white bg-blue-600 hover:bg-blue-700 rounded-full pl-4 pr-2 py-2 flex gap-2 items-center transition-all"
                       onClick={() => {
-                        if (selectedDocsForKB.includes(item)) {
-                          setSelectedDocsForKB(
-                            selectedDocsForKB.filter((doc) => doc.id != item.id)
-                          );
-                        } else {
-                          setSelectedDocsForKB([...selectedDocsForKB, item]);
-                        }
+                        setSelectedDocsForKB(
+                          selectedDocsForKB.filter((doc) => doc.id !== item.id)
+                        );
                       }}
                     >
                       {item.title}
-                      <Minus />
+                      <Minus className="w-4 h-4" />
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
             </div>
           </article>

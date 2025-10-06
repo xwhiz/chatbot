@@ -96,6 +96,7 @@ async def add_message(
     user_email: str = Body(...),
     use_knowledge_base: bool = Body(False),
     selected_docs: list = Body(...),
+    document_source: str = Body("both"),
 ):
     if use_knowledge_base and len(selected_docs) == 0:
         response.status_code = status.HTTP_400_BAD_REQUEST
@@ -115,6 +116,7 @@ async def add_message(
                     "message": message,
                     "use_knowledge_base": use_knowledge_base,
                     "selected_docs": selected_docs,
+                    "document_source": document_source,
                 }
             ],
         )
@@ -149,6 +151,7 @@ async def add_message(
             "message": message,
             "use_knowledge_base": use_knowledge_base,
             "selected_docs": selected_docs,
+            "document_source": document_source,
         }
     )
 
@@ -168,25 +171,65 @@ async def add_message(
     return {"success": True, "message": "Chat updated successfully", "chat_id": chat_id}
 
 
-async def get_retriever_for_user(selected_docs: list) -> VectorStoreRetriever:
+async def get_retriever_for_user(selected_docs: list, document_source: str = "both") -> VectorStoreRetriever:
+    """
+    Get retriever filtered by selected documents and source type.
+    
+    Args:
+        selected_docs: List of document dictionaries with 'id' key
+        document_source: "admin", "user", or "both" (default)
+    """
     print("Accessible docs", selected_docs)
+    print("Document source filter:", document_source)
 
     docs_ids = [doc["id"] for doc in selected_docs]
+    
+    # Build filter based on document source
+    if document_source == "admin":
+        # Only admin/public documents
+        search_filter = rest.Filter(
+            must=[
+                rest.FieldCondition(
+                    key="metadata.document_id",
+                    match=rest.MatchAny(any=docs_ids),
+                ),
+                rest.FieldCondition(
+                    key="metadata.is_public",
+                    match=rest.MatchValue(value=True),
+                )
+            ]
+        )
+    elif document_source == "user":
+        # Only user's own documents (is_public = False)
+        search_filter = rest.Filter(
+            must=[
+                rest.FieldCondition(
+                    key="metadata.document_id",
+                    match=rest.MatchAny(any=docs_ids),
+                ),
+                rest.FieldCondition(
+                    key="metadata.is_public",
+                    match=rest.MatchValue(value=False),
+                )
+            ]
+        )
+    else:  # "both"
+        # Admin or user documents (no additional filter needed)
+        search_filter = rest.Filter(
+            must=[
+                rest.FieldCondition(
+                    key="metadata.document_id",
+                    match=rest.MatchAny(any=docs_ids),
+                )
+            ]
+        )
+    
     return app.vector_store.as_retriever(
         search_type="similarity",
         search_kwargs={
             "k": 5,
             "score_threshold": 0.2,
-            "filter": rest.Filter(
-                must=[
-                    rest.FieldCondition(
-                        key="metadata.document_id",  # Ensure the path to metadata is correct
-                        match=rest.MatchAny(
-                            any=docs_ids,
-                        ),
-                    )
-                ]
-            ),
+            "filter": search_filter,
         },
     )
 
@@ -243,7 +286,8 @@ async def generate_response(chat_id: str):
 
     print(last_human_message)
 
-    retriever = await get_retriever_for_user(last_human_message["selected_docs"])
+    document_source = last_human_message.get("document_source", "both")
+    retriever = await get_retriever_for_user(last_human_message["selected_docs"], document_source)
 
     qa_chain = initialize_qa_chain(
         app.llm,

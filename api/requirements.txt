@@ -11,4 +11,6 @@ langchain_huggingface
 langchain_qdrant
 pypdf
 qdrant_client
+pydantic>=2.0.0
+typing-extensions>=4.5.0
 sentence-transformers

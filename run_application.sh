@@ -1,5 +1,19 @@
 #!/bin/bash
 
+
+install_uv() {
+    if ! command -v uv &> /dev/null; then
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        source ~/.bashrc
+        source ~/.zshrc
+
+        uv --version
+    fi
+}
+
+
+install_uv
+
 run_frontend() {
     echo "Starting frontend..."
     cd frontend
@@ -11,8 +25,10 @@ run_frontend() {
 run_fastapi() {
     echo "Starting FastAPI..."
     cd api
-    source venv/bin/activate
-    fastapi run main.py
+    # source venv/bin/activate
+    # fastapi run main.py
+    uv sync
+    uv run fastapi run main.py
 }
 
 # Run both functions in parallel

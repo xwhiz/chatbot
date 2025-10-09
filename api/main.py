@@ -444,3 +444,45 @@ async def change_model(response: Response, request: Request):
 async def health(response: Response):
     response.status_code = status.HTTP_200_OK
     return {"status": "ok"}
+
+
+# Get a retriever configured for the specific user
+async def get_retriever_for_user(user_email: str):
+    """
+    Get a retriever configured for the specific user.
+    """
+    try:
+        user = await app.database["users"].find_one(
+            {"email": user_email}, {"accessible_docs": 1}
+        )
+
+        if not user:
+            return None
+
+        accessible_docs = user.get("accessible_docs", [])
+
+        if "all" in accessible_docs:
+            return app.vector_store.as_retriever(
+                search_type="similarity",
+                search_kwargs={
+                    "k": 5,
+                    "score_threshold": 0.2,
+                },
+            )
+
+        return app.vector_store.as_retriever(
+            search_type="similarity",
+            search_kwargs={
+                "k": 5,
+                "score_threshold": 0.2,
+                "filter": {"metadata.document_id": {"$in": accessible_docs}},
+            },
+        )
+    except Exception as e:
+        app.logger.error(f"Error getting retriever for user {user_email}: {e}")
+        return None
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
